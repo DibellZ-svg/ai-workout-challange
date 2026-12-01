@@ -10,7 +10,9 @@ const KONFIG_GERAKAN = {
     kanan: [24, 26, 28],
     tekuk: 100,
     lurus: 160,
-    instruksi: "Arahkan kamera ke bagian pinggang hingga mata kaki (setengah badan bawah)",
+    rasioTekuk: 0.72,
+    rasioLurus: 0.88,
+    instruksi: "Wajib kaki terlihat (lutut–mata kaki); lebih bagus lagi jika seluruh badan terlihat",
   },
   pushup: {
     nama: "PUSH-UP",
@@ -18,12 +20,20 @@ const KONFIG_GERAKAN = {
     kanan: [12, 14, 16],
     tekuk: 90,
     lurus: 155,
-    instruksi: "Arahkan kamera ke lengan & dada menyamping (bahu, siku & tangan terlihat)",
+    instruksi: "Posisi plank menyamping agar lengan & tubuh terlihat",
   },
 };
 
+// Koneksi garis untuk menggambar kerangka seluruh tubuh yang terlihat
+const KONEKSI_TUBUH = [
+  [11, 12], [11, 23], [12, 24], [23, 24], // Torso / Badan
+  [11, 13], [13, 15], [12, 14], [14, 16], // Lengan
+  [23, 25], [25, 27], [27, 29], [27, 31], // Kaki Kiri
+  [24, 26], [26, 28], [28, 30], [28, 32], // Kaki Kanan
+];
+
 const WAKTU_PERSIAPAN = 7;
-const BATAS_VISIBILITAS = 0.3; // Dilonggarkan agar setengah badan mudah terdeteksi
+const BATAS_VISIBILITAS = 0.2;
 
 const video = document.getElementById("webcam");
 const canvas = document.getElementById("output-canvas");
@@ -87,6 +97,7 @@ let jumlahRepetisi = 0;
 let sudahTekuk = false;
 let sisiSebelumnya = null;
 let titikHalus = null;
+let tinggiBetisMaks = 0;
 
 let peer = null;
 let conn = null;
@@ -290,10 +301,9 @@ function pilihSisiTerbaik(landmarks, modeAktif, pilihanSisi) {
   if (pilihanSisi === "kiri") return { indeks: kiri, label: "KIRI" };
   if (pilihanSisi === "kanan") return { indeks: kanan, label: "KANAN" };
 
-  const visKiri =
-    kiri.reduce((acc, idx) => acc + (landmarks[idx].visibility || 0), 0) / 3;
-  const visKanan =
-    kanan.reduce((acc, idx) => acc + (landmarks[idx].visibility || 0), 0) / 3;
+  // Prioritaskan sisi dengan lutut & mata kaki (atau siku & tangan) paling jelas
+  const visKiri = ((landmarks[kiri[1]].visibility || 0) + (landmarks[kiri[2]].visibility || 0)) / 2;
+  const visKanan = ((landmarks[kanan[1]].visibility || 0) + (landmarks[kanan[2]].visibility || 0)) / 2;
 
   return visKiri >= visKanan
     ? { indeks: kiri, label: "KIRI" }
@@ -314,7 +324,7 @@ function gambarKarakterPanduan(waktuDetik) {
     const kakiX = 68;
     const kakiY = 92;
     const lututX = kakiX + 18 * fase;
-    const lututY = 66 + 8 * fase;
+    const lututY = 66 + 10 * fase;
     const pinggulX = kakiX - 18 * fase;
     const pinggulY = 44 + 22 * fase;
     const bahuX = pinggulX + 8 * fase;
@@ -353,39 +363,84 @@ function gambarKarakterPanduan(waktuDetik) {
   }
 }
 
-function gambarVisualisasiSendi(A, B, C, derajat, tekuk, lurus) {
-  ctx.strokeStyle = "#38bdf8";
+// Menggambar seluruh kerangka tubuh & 33 titik yang terdeteksi AI
+function gambarKerangkaSeluruhTubuh(landmarks) {
+  // 1. Garis penghubung antar bagian tubuh yang terlihat
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+  ctx.lineWidth = 2.5;
+  KONEKSI_TUBUH.forEach(([i, j]) => {
+    const p1 = landmarks[i];
+    const p2 = landmarks[j];
+    if ((p1.visibility || 0) > BATAS_VISIBILITAS && (p2.visibility || 0) > BATAS_VISIBILITAS) {
+      ctx.beginPath();
+      ctx.moveTo(p1.x * canvas.width, p1.y * canvas.height);
+      ctx.lineTo(p2.x * canvas.width, p2.y * canvas.height);
+      ctx.stroke();
+    }
+  });
+
+  // 2. Titik sendi & nomor indeks (0-32)
+  landmarks.forEach((pt, idx) => {
+    const vis = pt.visibility || 0;
+    if (vis < BATAS_VISIBILITAS) return;
+
+    const x = pt.x * canvas.width;
+    const y = pt.y * canvas.height;
+
+    ctx.fillStyle = vis > 0.5 ? "#22c55e" : "#facc15";
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(x + 5, y - 4);
+    ctx.scale(-1, 1);
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = 2;
+    ctx.font = "bold 11px monospace";
+    ctx.strokeText(String(idx), 0, 0);
+    ctx.fillText(String(idx), 0, 0);
+    ctx.restore();
+  });
+}
+
+// Visualisasi sendi utama yang sedang dihitung (3 titik penuh atau 2 titik kaki)
+function gambarVisualisasiUtama(titikList, labelNilai, aktifTekuk, progresIsi) {
+  ctx.strokeStyle = aktifTekuk ? "#34d399" : "#38bdf8";
   ctx.lineWidth = 6;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(A.x, A.y);
-  ctx.lineTo(B.x, B.y);
-  ctx.lineTo(C.x, C.y);
+  ctx.moveTo(titikList[0].x, titikList[0].y);
+  for (let i = 1; i < titikList.length; i++) {
+    ctx.lineTo(titikList[i].x, titikList[i].y);
+  }
   ctx.stroke();
 
-  [A, B, C].forEach((pt, idx) => {
-    ctx.fillStyle = idx === 1 ? "#34d399" : "#f8fafc";
+  const titikFokus = titikList.length === 3 ? titikList[1] : titikList[0];
+  titikList.forEach((pt) => {
+    ctx.fillStyle = pt === titikFokus ? "#34d399" : "#f8fafc";
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, idx === 1 ? 9 : 7, 0, Math.PI * 2);
+    ctx.arc(pt.x, pt.y, pt === titikFokus ? 9 : 7, 0, Math.PI * 2);
     ctx.fill();
   });
 
   ctx.save();
-  ctx.translate(B.x, B.y - 16);
+  ctx.translate(titikFokus.x, titikFokus.y - 18);
   ctx.scale(-1, 1);
-  ctx.fillStyle = derajat < tekuk ? "#34d399" : "#f8fafc";
+  ctx.fillStyle = aktifTekuk ? "#34d399" : "#f8fafc";
   ctx.font = "bold 20px sans-serif";
-  ctx.fillText(`${Math.round(derajat)}°`, -15, 0);
+  ctx.fillText(labelNilai, -18, 0);
   ctx.restore();
 
   const barX = canvas.width - 34;
   const barY = 24;
   const barH = 160;
-  const isi = Math.min(Math.max((derajat - tekuk) / (lurus - tekuk), 0), 1);
+  const isi = Math.min(Math.max(progresIsi, 0), 1);
 
   ctx.fillStyle = "rgba(15, 23, 42, 0.7)";
   ctx.fillRect(barX, barY, 18, barH);
-  ctx.fillStyle = derajat < tekuk ? "#34d399" : "#38bdf8";
+  ctx.fillStyle = aktifTekuk ? "#34d399" : "#38bdf8";
   ctx.fillRect(barX, barY + barH * (1 - isi), 18, barH * isi);
 }
 
@@ -397,14 +452,14 @@ async function inisialisasi() {
     poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
       baseOptions: {
         modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",
         delegate: "GPU",
       },
       runningMode: "VIDEO",
       numPoses: 1,
-      minPoseDetectionConfidence: 0.3,
-      minPosePresenceConfidence: 0.3,
-      minTrackingConfidence: 0.3,
+      minPoseDetectionConfidence: 0.2,
+      minPosePresenceConfidence: 0.2,
+      minTrackingConfidence: 0.2,
     });
 
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -426,7 +481,7 @@ async function inisialisasi() {
       btnBuatRoom.disabled = false;
       btnGabungRoom.disabled = false;
 
-      statusBar.textContent = "Siap! Cukup arahkan kamera setengah badan (pinggul ke kaki).";
+      statusBar.textContent = "Siap! Wajib kaki terlihat; seluruh badan juga terdeteksi otomatis.";
       requestAnimationFrame(loopUtama);
     });
   } catch (err) {
@@ -489,72 +544,138 @@ function loopUtama(now) {
 
     if (hasil.landmarks && hasil.landmarks.length > 0) {
       const lm = hasil.landmarks[0];
+
+      // Gambar seluruh tubuh & 33 titik yang masuk dalam layar kamera
+      gambarKerangkaSeluruhTubuh(lm);
+
       const { indeks, label } = pilihSisiTerbaik(lm, mode, selectSisi.value);
       hudSisi.textContent = `Sisi: ${label}`;
 
-      // Gambar titik bantu tipis pada seluruh sendi kaki/lengan yang terlihat > 0.25
-      indeks.forEach((idx) => {
-        if ((lm[idx].visibility || 0) > 0.25) {
-          ctx.fillStyle = "rgba(56, 189, 248, 0.5)";
-          ctx.beginPath();
-          ctx.arc(lm[idx].x * canvas.width, lm[idx].y * canvas.height, 6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      });
-
       if (label !== sisiSebelumnya) {
         titikHalus = null;
+        tinggiBetisMaks = 0;
         sisiSebelumnya = label;
       }
 
-      const yakin = indeks.every((idx) => (lm[idx].visibility || 0) > BATAS_VISIBILITAS);
-      if (yakin) {
-        const titikBaru = indeks.map((idx) => ({
-          x: lm[idx].x * canvas.width,
-          y: lm[idx].y * canvas.height,
-        }));
+      const titikBaru = indeks.map((idx) => ({
+        x: lm[idx].x * canvas.width,
+        y: lm[idx].y * canvas.height,
+        vis: lm[idx].visibility || 0,
+      }));
 
-        const alpha = 0.45;
-        titikHalus = !titikHalus
-          ? titikBaru
-          : titikBaru.map((pt, i) => ({
-              x: alpha * pt.x + (1 - alpha) * titikHalus[i].x,
-              y: alpha * pt.y + (1 - alpha) * titikHalus[i].y,
-            }));
+      const alpha = 0.45;
+      titikHalus = !titikHalus || titikHalus.length !== titikBaru.length
+        ? titikBaru
+        : titikBaru.map((pt, i) => ({
+            x: alpha * pt.x + (1 - alpha) * titikHalus[i].x,
+            y: alpha * pt.y + (1 - alpha) * titikHalus[i].y,
+            vis: pt.vis,
+          }));
 
-        const [A, B, C] = titikHalus;
-        const derajat = hitungSudut(A, B, C);
-        gambarVisualisasiSendi(A, B, C, derajat, konfig.tekuk, konfig.lurus);
+      if (mode === "squat") {
+        // Syarat wajib: Lutut [1] dan Pergelangan Kaki [2] harus terlihat
+        const kakiTerlihat = titikHalus[1].vis > BATAS_VISIBILITAS && titikHalus[2].vis > BATAS_VISIBILITAS;
+        // Bonus akurasi: Pinggul [0] juga terlihat (full body / setengah badan)
+        const pinggulTerlihat = titikHalus[0].vis > BATAS_VISIBILITAS;
 
-        if (status === "BERJALAN") {
-          if (derajat < konfig.tekuk) {
-            sudahTekuk = true;
-            statusBar.textContent = "Bagus! Sekarang NAIK (luruskan kembali)";
-          } else if (derajat > konfig.lurus && sudahTekuk) {
-            jumlahRepetisi += 1;
-            sudahTekuk = false;
-            hudSkorKamu.textContent = jumlahRepetisi;
-            bunyiBeep(880, 100);
-            perbaruiTampilanSelisih();
+        if (kakiTerlihat) {
+          if (pinggulTerlihat) {
+            // Mode Full Sudut (Pinggul - Lutut - Pergelangan Kaki)
+            const [pinggul, lutut, mataKaki] = titikHalus;
+            const derajat = hitungSudut(pinggul, lutut, mataKaki);
+            const progres = (derajat - konfig.tekuk) / (konfig.lurus - konfig.tekuk);
+            gambarVisualisasiUtama([pinggul, lutut, mataKaki], `${Math.round(derajat)}°`, derajat < konfig.tekuk, progres);
 
-            kirimDataPeer({ tipe: "SCORE_UPDATE", skor: jumlahRepetisi });
-            statusBar.textContent = `Repetisi ke-${jumlahRepetisi} tercatat!`;
-          } else if (!sudahTekuk) {
-            statusBar.textContent = "Gerakan: TURUN hingga sudut tercapai";
+            if (status === "BERJALAN") {
+              if (derajat < konfig.tekuk) {
+                sudahTekuk = true;
+                statusBar.textContent = "Bagus! Sekarang BERDIRI kembali";
+              } else if (derajat > konfig.lurus && sudahTekuk) {
+                jumlahRepetisi += 1;
+                sudahTekuk = false;
+                hudSkorKamu.textContent = jumlahRepetisi;
+                bunyiBeep(880, 100);
+                perbaruiTampilanSelisih();
+                kirimDataPeer({ tipe: "SCORE_UPDATE", skor: jumlahRepetisi });
+                statusBar.textContent = `Squat ke-${jumlahRepetisi} tercatat!`;
+              } else if (!sudahTekuk) {
+                statusBar.textContent = "Gerakan: JONGKOK hingga sudut lutut < 100°";
+              }
+            } else if (status === "SIAP") {
+              statusBar.textContent = `Tubuh & kaki ${label} terdeteksi (${Math.round(derajat)}°). Siap mulai!`;
+            }
+          } else {
+            // Mode Cadangan: Hanya Kaki (Lutut - Mata Kaki) yang masuk layar
+            const [, lutut, mataKaki] = titikHalus;
+            const tinggiSaatIni = Math.max(10, mataKaki.y - lutut.y);
+
+            if (tinggiSaatIni > tinggiBetisMaks) {
+              tinggiBetisMaks = tinggiSaatIni;
+            } else if (!sudahTekuk) {
+              tinggiBetisMaks = tinggiBetisMaks * 0.995 + tinggiSaatIni * 0.005;
+            }
+
+            const rasio = tinggiSaatIni / Math.max(1, tinggiBetisMaks);
+            const progres = (rasio - konfig.rasioTekuk) / (konfig.rasioLurus - konfig.rasioTekuk);
+            gambarVisualisasiUtama([lutut, mataKaki], `${Math.round(rasio * 100)}%`, rasio <= konfig.rasioTekuk, progres);
+
+            if (status === "BERJALAN") {
+              if (rasio <= konfig.rasioTekuk) {
+                sudahTekuk = true;
+                statusBar.textContent = "Bagus! Sekarang BERDIRI kembali";
+              } else if (rasio >= konfig.rasioLurus && sudahTekuk) {
+                jumlahRepetisi += 1;
+                sudahTekuk = false;
+                hudSkorKamu.textContent = jumlahRepetisi;
+                bunyiBeep(880, 100);
+                perbaruiTampilanSelisih();
+                kirimDataPeer({ tipe: "SCORE_UPDATE", skor: jumlahRepetisi });
+                statusBar.textContent = `Squat ke-${jumlahRepetisi} tercatat!`;
+              } else if (!sudahTekuk) {
+                statusBar.textContent = "Gerakan: JONGKOK hingga lutut turun";
+              }
+            } else if (status === "SIAP") {
+              statusBar.textContent = `Kaki ${label} terdeteksi (${Math.round(rasio * 100)}%). Siap mulai!`;
+            }
           }
-        } else if (status === "SIAP") {
-          statusBar.textContent = `Kaki/Lengan ${label} terdeteksi (${Math.round(derajat)}°). Siap mulai!`;
+        } else if (status === "BERJALAN" || status === "SIAP") {
+          statusBar.textContent = `Kaki wajib terlihat: pastikan lutut & mata kaki (${label}) masuk bingkai.`;
         }
-      } else if (status === "BERJALAN" || status === "SIAP") {
-        statusBar.textContent =
-          mode === "squat"
-            ? `Arahkan kamera ke pinggul, lutut & mata kaki (${label}) secara menyamping.`
-            : `Arahkan kamera ke bahu, siku & pergelangan tangan (${label}).`;
+      } else {
+        // Mode Push-Up (Bahu - Siku - Pergelangan Tangan)
+        const lenganTerlihat = titikHalus.every((pt) => pt.vis > BATAS_VISIBILITAS);
+        if (lenganTerlihat) {
+          const [A, B, C] = titikHalus;
+          const derajat = hitungSudut(A, B, C);
+          const progres = (derajat - konfig.tekuk) / (konfig.lurus - konfig.tekuk);
+          gambarVisualisasiUtama([A, B, C], `${Math.round(derajat)}°`, derajat < konfig.tekuk, progres);
+
+          if (status === "BERJALAN") {
+            if (derajat < konfig.tekuk) {
+              sudahTekuk = true;
+              statusBar.textContent = "Bagus! Sekarang DORONG NAIK";
+            } else if (derajat > konfig.lurus && sudahTekuk) {
+              jumlahRepetisi += 1;
+              sudahTekuk = false;
+              hudSkorKamu.textContent = jumlahRepetisi;
+              bunyiBeep(880, 100);
+              perbaruiTampilanSelisih();
+              kirimDataPeer({ tipe: "SCORE_UPDATE", skor: jumlahRepetisi });
+              statusBar.textContent = `Push-Up ke-${jumlahRepetisi} tercatat!`;
+            } else if (!sudahTekuk) {
+              statusBar.textContent = "Gerakan: TURUN hingga siku < 90°";
+            }
+          } else if (status === "SIAP") {
+            statusBar.textContent = `Lengan ${label} terdeteksi (${Math.round(derajat)}°). Siap mulai!`;
+          }
+        } else if (status === "BERJALAN" || status === "SIAP") {
+          statusBar.textContent = `Arahkan kamera ke bahu, siku & pergelangan tangan (${label}).`;
+        }
       }
     } else {
       hudSisi.textContent = "Sisi: -";
       if (status === "SIAP") {
-        statusBar.textContent = "Belum ada tubuh terdeteksi. Pastikan pencahayaan cukup.";
+        statusBar.textContent = "Belum ada tubuh terdeteksi. Pastikan kaki masuk dalam bingkai kamera.";
       }
     }
   }
@@ -601,6 +722,7 @@ function mulaiHitungMundur() {
   status = "PERSIAPAN";
   waktuAwalFase = performance.now() / 1000;
   lastBeepDetik = -1;
+  tinggiBetisMaks = 0;
 
   selectGerakan.disabled = true;
   selectDurasi.disabled = true;
@@ -616,6 +738,7 @@ function sinkronPengaturan() {
   guideTitle.textContent = `Contoh ${KONFIG_GERAKAN[mode].nama}`;
   hudWaktu.textContent = String(durasi);
   sisiSebelumnya = null;
+  tinggiBetisMaks = 0;
 }
 
 function resetSesi(kirimKeLawan = true) {
@@ -624,6 +747,7 @@ function resetSesi(kirimKeLawan = true) {
   skorLawan = 0;
   sudahTekuk = false;
   titikHalus = null;
+  tinggiBetisMaks = 0;
   lastBeepDetik = -1;
 
   sinkronPengaturan();
