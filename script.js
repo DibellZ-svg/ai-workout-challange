@@ -24,7 +24,6 @@ const KONFIG_GERAKAN = {
 
 const WAKTU_PERSIAPAN = 7;
 
-// Elemen DOM
 const video = document.getElementById("webcam");
 const canvas = document.getElementById("output-canvas");
 const ctx = canvas.getContext("2d");
@@ -78,7 +77,6 @@ const akhirNamaLawan = document.getElementById("akhir-nama-lawan");
 const akhirSkorLawan = document.getElementById("akhir-skor-lawan");
 const hasilDetail = document.getElementById("hasil-detail");
 
-// State Aplikasi & Multiplayer
 let poseLandmarker = null;
 let mode = "squat";
 let durasi = 30;
@@ -98,7 +96,6 @@ let namaLawan = "Lawan";
 let lastFrameTime = performance.now();
 let lastBeepDetik = -1;
 
-// Efek suara Web Audio API
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 function bunyiBeep(frekuensi = 520, durasiMs = 120) {
   try {
@@ -143,7 +140,6 @@ function kirimDataPeer(obj) {
   }
 }
 
-// Koneksi PeerJS untuk Buat Room & Gabung Room
 function buatKodeAcak() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let kode = "";
@@ -278,7 +274,6 @@ btnKeluarRoom.addEventListener("click", () => {
   resetSesi(false);
 });
 
-// Kalkulasi Sudut & Sisi
 function hitungSudut(A, B, C) {
   const rad =
     Math.atan2(C.y - B.y, C.x - B.x) - Math.atan2(A.y - B.y, A.x - B.x);
@@ -393,7 +388,6 @@ function gambarVisualisasiSendi(A, B, C, derajat, tekuk, lurus) {
   ctx.fillRect(barX, barY + barH * (1 - isi), 18, barH * isi);
 }
 
-// Inisialisasi Kamera Potret Tegak Lurus & MediaPipe
 async function inisialisasi() {
   try {
     const vision = await FilesetResolver.forVisionTasks(
@@ -409,11 +403,10 @@ async function inisialisasi() {
       numPoses: 1,
     });
 
-    // Meminta resolusi potret tegak lurus (tinggi > lebar)
     const stream = await navigator.mediaDevices.getUserMedia({
       video: {
-        width: { ideal: 720 },
-        height: { ideal: 1280 },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
         facingMode: "user",
       },
       audio: false,
@@ -530,7 +523,6 @@ function loopUtama(now) {
             bunyiBeep(880, 100);
             perbaruiTampilanSelisih();
 
-            // Kirim skor terbaru ke lawan secara real-time
             kirimDataPeer({ tipe: "SCORE_UPDATE", skor: jumlahRepetisi });
             statusBar.textContent = `Repetisi ke-${jumlahRepetisi} tercatat!`;
           } else if (!sudahTekuk) {
