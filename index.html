@@ -5,12 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Workout Duel — Squat & Push-Up Multiplayer</title>
   <link rel="stylesheet" href="style.css" />
-  <!-- Library PeerJS untuk koneksi Room Multiplayer antar perangkat -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
   <div class="app-container">
-    <!-- Panel Kontrol Atas -->
     <header class="topbar">
       <div class="brand">
         <h1>AI Workout Duel</h1>
@@ -50,7 +48,6 @@
         </div>
       </div>
 
-      <!-- Panel Room Multiplayer -->
       <div class="room-panel">
         <div class="room-actions" id="room-setup">
           <button id="btn-solo" class="btn primary" disabled>Memuat AI...</button>
@@ -70,9 +67,7 @@
       </div>
     </header>
 
-    <!-- Area Utama: Papan Skor Perbandingan + Kamera Tegak Lurus -->
     <main class="main-layout">
-      <!-- Papan Perbandingan Real-Time -->
       <aside class="scoreboard-panel">
         <div class="score-card me">
           <div class="player-tag">KAMU</div>
@@ -99,19 +94,16 @@
         </div>
       </aside>
 
-      <!-- Kamera Dominan Tegak Lurus (Potret) -->
       <section class="portrait-stage">
         <div class="video-box">
           <video id="webcam" autoplay playsinline muted></video>
           <canvas id="output-canvas"></canvas>
 
-          <!-- Karakter Panduan Pojok Kanan Bawah -->
           <div class="guide-box">
             <div class="guide-title" id="guide-title">Contoh SQUAT</div>
             <canvas id="guide-canvas" width="135" height="100"></canvas>
           </div>
 
-          <!-- Overlay Hitung Mundur 7 Detik -->
           <div id="overlay-persiapan" class="overlay hidden">
             <div class="overlay-card">
               <div class="overlay-title">BERSIAP POSISI!</div>
@@ -122,7 +114,6 @@
             </div>
           </div>
 
-          <!-- Overlay Hasil Akhir & Perbandingan -->
           <div id="overlay-selesai" class="overlay hidden">
             <div class="overlay-card result">
               <div class="overlay-title" id="hasil-judul">WAKTU HABIS!</div>
@@ -144,7 +135,7 @@
         </div>
 
         <footer class="status-bar" id="status-bar">
-          Menyiapkan kamera tegak lurus dan model AI...
+          Menyiapkan kamera dan model AI...
         </footer>
       </section>
     </main>
